@@ -68,12 +68,22 @@ The full API is documented interactively via Swagger UI at `http://127.0.0.1:808
 
 Fetches a remote markdown URL, saves it to `/config/docs-server/`, and returns the local path and size.
 
-| Parameter | Description                              |
-| --------- | ---------------------------------------- |
-| `url`     | Remote URL of the markdown to fetch      |
-| `name`    | Saved as `/config/docs-server/{name}.md` |
+| Parameter   | Description                                                                 |
+| ----------- | --------------------------------------------------------------------------- |
+| `url`       | Remote URL of the markdown to fetch                                         |
+| `name`      | Saved as `/config/docs-server/{name}.md`                                    |
+| `reference` | Positional reference (`3.2:5.1`) to locate, see below (optional)            |
+| `text`      | Text to search in the file, when there is no reference (optional)           |
 
-Response (JSON): `{"file": "<absolute-path>", "size": <bytes>}`
+Response (JSON): `{"file": "<absolute-path>", "size": <bytes>, "sl": ..., "sc": ..., "el": ..., "ec": ...}`
+(the range of the reference or of the text, `1,1,1,1` when none is asked).
+
+With a `reference`, `url` must be the `/docs/{name}/markdown` URL of the docs
+server (the clean markdown): the docs server tells where the reference stands
+(`/docs/{name}/references/{reference}/range`), and the file that was fetched
+must be the one its position table describes. A reference that does not resolve
+is an error, never a default range: `404` when the docs server has no such
+element, `409` when the file fetched is not the one of the table.
 
 Try it with:
 

@@ -22,6 +22,22 @@ paths:
           schema:
             type: string
           description: "Local name; file is saved as /config/docs-server/{name}.md"
+        - name: reference
+          in: query
+          required: false
+          schema:
+            type: string
+          description: >-
+            Positional reference (for example 3.2:5.1) of the element to locate.
+            The url is then that of /docs/{name}/markdown of the docs server,
+            which tells the range of the reference in that markdown
+            (/docs/{name}/references/{reference}/range). Takes precedence over text.
+        - name: text
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Text to search in the file (first occurrence on a line), when there is no reference
       responses:
         '200':
           description: File fetched and saved successfully
@@ -36,8 +52,24 @@ paths:
                   size:
                     type: integer
                     description: Size of the saved file in bytes
+                  sl:
+                    type: integer
+                    description: Start line of the reference or text (1 based, 1 when none)
+                  sc:
+                    type: integer
+                    description: Start column (1 based, UTF-16 code units)
+                  el:
+                    type: integer
+                    description: End line
+                  ec:
+                    type: integer
+                    description: End column, after the last character
         '400':
-          description: Missing url or name parameter
+          description: Missing url or name parameter, or a reference that is not one
+        '404':
+          description: The docs server has no element with that reference (JSON with error)
+        '409':
+          description: The markdown fetched is not the one that the position table describes
         '500':
           description: Fetch or write error
   /highlight:

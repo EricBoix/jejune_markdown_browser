@@ -2,6 +2,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const crypto = require('crypto');
 
 function activate(context) {
     vscode.commands.executeCommand('workbench.action.closeSidebar');
@@ -54,8 +55,24 @@ function startTriggerServer(context, chunkDecorationType, termDecorationType) {
                 const content = await fetchUrl(resolveInternalUrl(url));
                 fs.writeFileSync(destFile, content, 'utf8');
                 const size = Buffer.byteLength(content, 'utf8');
+                // A reference is located by the docs server (the position table of
+                // the clean markdown); the text is searched in the file as before,
+                // for the nodes of a graph that carries no reference
+                const reference = u.searchParams.get('reference');
                 const text = u.searchParams.get('text');
-                const range = text ? findRange(content, text) : null;
+                let range = null;
+                if (reference) {
+                    const located = await locateReference(url, reference, content);
+                    if (located.error) {
+                        // Never a silent default: a reference that does not resolve is an error
+                        res.writeHead(located.status, { ...cors, 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ error: located.error }));
+                        return;
+                    }
+                    range = located;
+                } else if (text) {
+                    range = findRange(content, text);
+                }
                 const { sl = 1, sc = 1, el = 1, ec = 1 } = range ?? {};
                 res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ file: destFile, size, sl, sc, el, ec }));
@@ -112,6 +129,32 @@ function findRange(content, text) {
             return { sl: l + 1, sc: col + 1, el: l + 1, ec: col + text.length + 1 };
     }
     return null;
+}
+
+// The range of a positional reference in the markdown that was fetched, asked of
+// the docs server that serves it: {sl, sc, el, ec}, or {status, error}.
+// markdownUrl is that of /docs/{name}/markdown (see markdown-url of the server).
+async function locateReference(markdownUrl, reference, content) {
+    const parsed = new URL(markdownUrl);
+    if (!parsed.pathname.endsWith('/markdown')) {
+        return { status: 400, error: `not the url of a markdown of the docs server: ${markdownUrl}` };
+    }
+    parsed.pathname = parsed.pathname.replace(/\/markdown$/, `/references/${encodeURIComponent(reference)}/range`);
+    parsed.search = '';
+    let answer;
+    try {
+        answer = JSON.parse(await fetchUrl(resolveInternalUrl(parsed.href)));
+    } catch (e) {
+        const status = /HTTP (\d+)/.exec(e.message)?.[1];
+        return { status: status ? parseInt(status) : 502, error: `reference ${reference}: ${e.message}` };
+    }
+    // The table describes one clean file: it is refused for any other
+    const hash = crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+    if (answer.markdown_hash !== hash) {
+        return { status: 409, error: `reference ${reference}: the markdown fetched is not the one that the position table describes` };
+    }
+    const { sl, sc, el, ec } = answer;
+    return { sl, sc, el, ec };
 }
 
 function resolveInternalUrl(url) {
